@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create account – ISHEN</title>
+<meta name="description" content="Create your ISHEN account.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+</head>
+<body data-page="register">
+<div id="site-header"></div>
+<main id="main">
+<div class="container section"><div class="form-card narrow"><h1 style="font-size:var(--step-2)">Create account</h1><form id="auth-form" novalidate><div class="field"><label for="name">Full name</label><input id="name" name="name" autocomplete="name" required></div><div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div><div class="field"><label for="mobile">Mobile number</label><input id="mobile" name="mobile" inputmode="numeric" autocomplete="tel-national" maxlength="14" required></div><div class="field"><label for="password">Password (8+ characters, letters and numbers)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required></div><div class="field"><label for="confirm">Confirm password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required></div><div id="msg"></div><button class="btn" style="width:100%">Create account</button></form><p style="margin:1.25rem 0 0">Already have an account? <a class="link-gold" id="alt-link" href="/login.html">Log in</a></p></div></div>
+</main>
+<div id="site-footer"></div>
+<script src="/js/states.js"></script><script src="/js/api.js"></script><script src="/js/app.js"></script><script src="/js/auth.js"></script>
+</body>
+</html>
