@@ -12,7 +12,19 @@ const A = {
 const view = $('#view'); let me;
 const ROUTES = [['dashboard', 'Dashboard'], ['products', 'Products'], ['orders', 'Orders'], ['customers', 'Customers'], ['reviews', 'Reviews'], ['coupons', 'Coupons'], ['homepage', 'Homepage'], ['testimonials', 'Testimonials'], ['reports', 'Sales reports'], ['messages', 'Messages'], ['settings', 'Settings']];
 const errBox = (e) => `<div class="msg error">${esc(e.message)}</div>`;
-const dt = (d) => new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+const dt = (d) => {
+  if (!d) return '';
+  const value = String(d);
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? value.replace(' ', 'T') + 'Z'
+    : value;
+
+  return new Date(normalized).toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Kolkata'
+  });
+};
 const day = (d) => String(d).slice(0, 10);
 const yn = (v) => (v ? 'Yes' : 'No');
 const table = (cols, rows, { click } = {}) => `<div class="tbl-wrap"><table class="tbl"><thead><tr>${cols.map((c) => `<th class="${c.r ? 'r' : ''}">${c.h}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map((r, i) => `<tr ${click ? `class="click" data-i="${i}"` : ''}>${cols.map((c) => `<td class="${c.r ? 'r' : ''}">${c.f(r)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="muted">Nothing here yet.</td></tr>`}</tbody></table></div>`;
