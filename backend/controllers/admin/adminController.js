@@ -39,7 +39,7 @@ exports.dashboard = asyncHandler(async (req, res) => {
   const [[cust]] = await pool.query('SELECT COUNT(*) n FROM customers');
   const [recent] = await pool.query('SELECT id, order_number, customer_name, status, total_amount, created_at FROM orders ORDER BY id DESC LIMIT 8');
   const [best] = await pool.query(`SELECT oi.product_name, SUM(oi.quantity) units, SUM(oi.line_total) revenue FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${SALE} GROUP BY oi.product_id, oi.product_name ORDER BY units DESC LIMIT 5`);
-  const [monthly] = await pool.query(`SELECT DATE_FORMAT(o.created_at,'%Y-%m') AS label, COUNT(*) orders, SUM(o.total_amount) revenue FROM orders o WHERE ${SALE} AND o.created_at >= (CURDATE() - INTERVAL 11 MONTH - INTERVAL (DAY(CURDATE())-1) DAY) GROUP BY label ORDER BY label`);
+  const [monthly] = await pool.query(`SELECT DATE_FORMAT(o.created_at,'%Y-%m') AS label, COUNT(*) orders, SUM(o.total_amount) revenue FROM orders o WHERE ${SALE} AND o.created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 11 MONTH) GROUP BY DATE_FORMAT(o.created_at,'%Y-%m') ORDER BY label`);
   const [daily] = await pool.query(`SELECT DATE(o.created_at) AS day, COUNT(*) orders, SUM(o.total_amount) revenue FROM orders o WHERE ${SALE} AND o.created_at >= (CURDATE() - INTERVAL 6 DAY) GROUP BY day ORDER BY day`);
   res.json({ success: true, totals: { revenue: Number(t.revenue), orders: t.orders, productsSold: Number(sold.n), customers: cust.n }, recent, best, monthly, daily });
 });
