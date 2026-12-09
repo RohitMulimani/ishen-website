@@ -28,6 +28,9 @@ module.exports = {
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'ishen_ecommerce',
+    ssl: process.env.DB_HOST
+    ? { minVersion: 'TLSv1.2' }
+    : undefined,
   },
   jwt: {
     customerSecret: secret('CUSTOMER_JWT_SECRET'),
