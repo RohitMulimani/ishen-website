@@ -21,7 +21,7 @@ async function razorpay() {
 async function publicSettings() {
   const s = await all();
   return {
-    site_name: s.site_name || 'ISHEN', tagline: s.tagline || 'Essence Beyond Elegance',
+    site_name: s.site_name || 'ISHEN', tagline: s.tagline || 'Scents beyond ordinary',
     contact_email: s.contact_email || '', contact_phone: s.contact_phone || '', contact_address: s.contact_address || '',
     instagram_username: s.instagram_username || 'house_of_ishen',
     delivery_maharashtra: Number(s.delivery_maharashtra ?? 40), delivery_other: Number(s.delivery_other ?? 70),

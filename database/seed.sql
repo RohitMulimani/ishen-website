@@ -3,7 +3,7 @@ USE ishen_ecommerce;
 
 INSERT INTO website_settings (setting_key, setting_value) VALUES
  ('site_name','ISHEN'),
- ('tagline','Essence Beyond Elegance'),
+ ('tagline','Scents beyond ordinary'),
  ('contact_email','hello@ishen.example'),
  ('contact_phone','+91 00000 00000'),
  ('contact_address','Mumbai, Maharashtra, India'),

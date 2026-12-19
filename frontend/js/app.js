@@ -78,7 +78,7 @@ const Cart = {
 /* ---------- Layout ---------- */
 const NAV = [['/', 'Home', 'home'], ['/shop.html', 'Shop', 'shop'], ['/about.html', 'About Us', 'about'], ['/contact.html', 'Contact Us', 'contact'], ['/account.html', 'My Account', 'account']];
 async function renderLayout() {
-  const page = document.body.dataset.page; let s = { site_name: 'ISHEN', tagline: 'Essence Beyond Elegance', instagram_username: 'house_of_ishen', contact_email: '', contact_phone: '', contact_address: '' };
+  const page = document.body.dataset.page; let s = { site_name: 'ISHEN', tagline: 'Scents beyond ordinary', instagram_username: 'house_of_ishen', contact_email: '', contact_phone: '', contact_address: '' };
   try { s = (await api.get('/settings')).settings; } catch (e) { /* defaults */ }
   window.SITE = s;
   const hdr = $('#site-header'); const ftr = $('#site-footer');
