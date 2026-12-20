@@ -12,7 +12,9 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeade
 const writeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 15, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many requests. Please try again later.' } });
 
 router.post('/auth/register', authLimiter, auth.register);
+router.post('/auth/verify-otp', authLimiter, auth.verifyOTP);
 router.post('/auth/login', authLimiter, auth.login);
+router.post('/auth/google', authLimiter, auth.googleLogin);
 router.post('/auth/logout', auth.logout);
 router.get('/auth/me', optionalCustomer, auth.me);
 

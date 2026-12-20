@@ -17,17 +17,21 @@ app.set('trust proxy', 1);
 
 const directives = {
   defaultSrc: ["'self'"],
-  scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
-  frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
-  connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://checkout.razorpay.com'],
-  styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+  scriptSrc: ["'self'", 'https://checkout.razorpay.com', 'https://accounts.google.com'],
+  frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://accounts.google.com'],
+  connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://checkout.razorpay.com', 'https://accounts.google.com'],
+  styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://accounts.google.com'],
   fontSrc: ["'self'", 'https://fonts.gstatic.com'],
   imgSrc: ["'self'", 'data:', 'https:'],
   formAction: ["'self'"],
   objectSrc: ["'none'"],
 };
 if (!isProd) directives.upgradeInsecureRequests = null; // allow plain http on localhost
-app.use(helmet({ contentSecurityPolicy: { directives }, crossOriginEmbedderPolicy: false }));
+app.use(helmet({
+  contentSecurityPolicy: { directives },
+  crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }
+}));
 
 // Razorpay webhook needs the raw body for signature verification, so it is mounted before express.json().
 app.post('/api/payments/webhook', express.raw({ type: 'application/json', limit: '1mb' }), pay.webhook);

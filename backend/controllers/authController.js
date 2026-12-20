@@ -1,8 +1,14 @@
+
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const { OAuth2Client } = require('google-auth-library');
 const { pool } = require('../config/db');
 const { HttpError, asyncHandler } = require('../middleware/errorHandler');
 const { issue, clear } = require('../middleware/auth');
+const emailService = require('../services/emailService');
 const v = require('../utils/validate');
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const DUMMY = '$2a$12$C6UzMDM.H6dfI/f/IKcEeO5dKVO0.ZpYIJ0u4aJ0RZJ3bQXJYk1yW';
 
@@ -11,22 +17,218 @@ exports.register = asyncHandler(async (req, res) => {
   const email = v.email(req.body.email);
   const mobile = v.mobile(req.body.mobile);
   const password = v.password(req.body.password);
-  const [ex] = await pool.query('SELECT id FROM customers WHERE email = ?', [email]);
-  if (ex.length) throw new HttpError(409, 'An account with this email already exists');
-  const hash = await bcrypt.hash(password, 12);
-  const [r] = await pool.query('INSERT INTO customers (name, email, mobile, password_hash) VALUES (?,?,?,?)', [name, email, mobile, hash]);
-  issue(res, 'customer', r.insertId);
-  res.status(201).json({ success: true, user: { id: r.insertId, name, email, mobile } });
+
+  const [existing] = await pool.query(
+    'SELECT id FROM customers WHERE email = ?',
+    [email]
+  );
+
+  if (existing.length) {
+    throw new HttpError(409, 'An account with this email already exists');
+  }
+
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const passwordHash = await bcrypt.hash(password, 12);
+  const otpHash = await bcrypt.hash(otp, 10);
+
+  await pool.query(
+    `INSERT INTO pending_customer_registrations
+     (name, email, mobile, password_hash, otp_hash, expires_at, attempts)
+     VALUES (?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE), 0)
+     ON DUPLICATE KEY UPDATE
+     name = VALUES(name),
+     mobile = VALUES(mobile),
+     password_hash = VALUES(password_hash),
+     otp_hash = VALUES(otp_hash),
+     expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE),
+     attempts = 0`,
+    [name, email, mobile, passwordHash, otpHash]
+  );
+
+  try {
+    await emailService.sendOTP(email, otp);
+  } catch (error) {
+    await pool.query(
+      'DELETE FROM pending_customer_registrations WHERE email = ?',
+      [email]
+    );
+    throw new HttpError(500, 'Unable to send verification email. Please try again.');
+  }
+
+  res.status(200).json({
+    success: true,
+    message: 'OTP sent to your email. Please verify within 10 minutes.',
+    email
+  });
+});
+
+exports.verifyOTP = asyncHandler(async (req, res) => {
+  const email = v.email(req.body.email);
+  const otp = String(req.body.otp || '').trim();
+
+  if (!/^\d{6}$/.test(otp)) {
+    throw new HttpError(400, 'Please enter a valid 6-digit OTP');
+  }
+
+  const [[pending]] = await pool.query(
+    `SELECT * FROM pending_customer_registrations
+     WHERE email = ? AND expires_at > UTC_TIMESTAMP()`,
+    [email]
+  );
+
+  if (!pending) {
+    throw new HttpError(400, 'OTP expired or registration not found. Please register again.');
+  }
+
+  if (pending.attempts >= 5) {
+    throw new HttpError(429, 'Too many incorrect attempts. Please register again.');
+  }
+
+  const valid = await bcrypt.compare(otp, pending.otp_hash);
+
+  if (!valid) {
+    await pool.query(
+      'UPDATE pending_customer_registrations SET attempts = attempts + 1 WHERE email = ?',
+      [email]
+    );
+    throw new HttpError(400, 'Incorrect OTP');
+  }
+
+  const [result] = await pool.query(
+    `INSERT INTO customers (name, email, mobile, password_hash)
+     VALUES (?, ?, ?, ?)`,
+    [pending.name, pending.email, pending.mobile, pending.password_hash]
+  );
+
+  await pool.query(
+    'DELETE FROM pending_customer_registrations WHERE email = ?',
+    [email]
+  );
+
+  issue(res, 'customer', result.insertId);
+
+  res.status(201).json({
+    success: true,
+    message: 'Email verified and account created successfully',
+    user: {
+      id: result.insertId,
+      name: pending.name,
+      email: pending.email,
+      mobile: pending.mobile
+    }
+  });
+});
+
+// Google Sign-In / Sign-Up
+exports.googleLogin = asyncHandler(async (req, res) => {
+  const credential = String(req.body.credential || '');
+
+  if (!credential) {
+    throw new HttpError(400, 'Google credential is missing');
+  }
+
+  if (!process.env.GOOGLE_CLIENT_ID) {
+    throw new HttpError(500, 'Google login is not configured');
+  }
+
+  let ticket;
+
+  try {
+    ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID
+    });
+  } catch (error) {
+    throw new HttpError(401, 'Google authentication failed. Please try again.');
+  }
+
+  const payload = ticket.getPayload();
+
+  if (!payload || !payload.email || payload.email_verified !== true) {
+    throw new HttpError(401, 'Please use a verified Google email address');
+  }
+
+  const email = v.email(payload.email);
+  const name = v.str(payload.name || payload.given_name || 'ISHEN Customer', 'Name', {
+    min: 2,
+    max: 100
+  });
+
+  let [[user]] = await pool.query(
+    'SELECT * FROM customers WHERE email = ?',
+    [email]
+  );
+
+  if (user) {
+    if (!user.is_active) {
+      throw new HttpError(403, 'This account is currently inactive');
+    }
+  } else {
+    const [result] = await pool.query(
+      `INSERT INTO customers (name, email, mobile, password_hash)
+       VALUES (?, ?, NULL, NULL)`,
+      [name, email]
+    );
+
+    const [[createdUser]] = await pool.query(
+      'SELECT * FROM customers WHERE id = ?',
+      [result.insertId]
+    );
+
+    user = createdUser;
+  }
+
+  issue(res, 'customer', user.id);
+
+  res.json({
+    success: true,
+    message: 'Google login successful',
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      mobile: user.mobile
+    }
+  });
 });
 
 exports.login = asyncHandler(async (req, res) => {
   const email = v.email(req.body.email);
-  const [[u]] = await pool.query('SELECT * FROM customers WHERE email = ?', [email]);
-  const ok = await bcrypt.compare(String(req.body.password || ''), u ? u.password_hash : DUMMY);
-  if (!u || !ok || !u.is_active) throw new HttpError(401, 'Incorrect email or password');
+
+  const [[u]] = await pool.query(
+    'SELECT * FROM customers WHERE email = ?',
+    [email]
+  );
+
+  const passwordHash = u?.password_hash || DUMMY;
+
+  const ok = await bcrypt.compare(
+    String(req.body.password || ''),
+    passwordHash
+  );
+
+  if (!u || !u.password_hash || !ok || !u.is_active) {
+    throw new HttpError(401, 'Incorrect email or password');
+  }
+
   issue(res, 'customer', u.id);
-  res.json({ success: true, user: { id: u.id, name: u.name, email: u.email, mobile: u.mobile } });
+
+  res.json({
+    success: true,
+    user: {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      mobile: u.mobile
+    }
+  });
 });
 
-exports.logout = (req, res) => { clear(res, 'customer'); res.json({ success: true }); };
-exports.me = (req, res) => res.json({ success: true, user: req.customer || null });
+exports.logout = (req, res) => {
+  clear(res, 'customer');
+  res.json({ success: true });
+};
+
+exports.me = (req, res) => {
+  res.json({ success: true, user: req.customer || null });
+};
