@@ -122,6 +122,7 @@ exports.verifyOTP = asyncHandler(async (req, res) => {
 // Google Sign-In / Sign-Up
 exports.googleLogin = asyncHandler(async (req, res) => {
   const credential = String(req.body.credential || '');
+  console.log('Google credential received:', !!credential);
 
   if (!credential) {
     throw new HttpError(400, 'Google credential is missing');
