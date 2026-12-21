@@ -139,9 +139,16 @@ exports.googleLogin = asyncHandler(async (req, res) => {
       audience: process.env.GOOGLE_CLIENT_ID
     });
   } catch (error) {
-    throw new HttpError(401, 'Google authentication failed. Please try again.');
-  }
+  console.error(
+    'Google ID token verification failed:',
+    error.message
+  );
 
+  throw new HttpError(
+    401,
+    'Google authentication failed. Please try again.'
+  );
+}
   const payload = ticket.getPayload();
 
   if (!payload || !payload.email || payload.email_verified !== true) {
