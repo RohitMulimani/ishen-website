@@ -50,7 +50,14 @@ async function confirmPaid(db, razorpayOrderId, razorpayPaymentId, signature) {
     await db.query('INSERT IGNORE INTO coupon_usage (coupon_id, customer_id, order_id, discount_amount) VALUES (?,?,?,?)',
       [order.coupon_id, order.customer_id, order.id, order.discount_amount]);
     await db.query('UPDATE coupons SET used_count = used_count + 1 WHERE id = ?', [order.coupon_id]);
-  }
+  }await db.query(
+  `UPDATE birthday_coupons
+   SET used_at = NOW()
+   WHERE coupon_id = ?
+   AND customer_id = ?
+   AND used_at IS NULL`,
+  [order.coupon_id, order.customer_id]
+);
   return { result: 'confirmed', orderId: order.id };
 }
 

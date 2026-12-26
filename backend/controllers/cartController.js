@@ -34,6 +34,11 @@ exports.replace = asyncHandler(async (req, res) => {
 // Public: prices a cart (live prices, stock, coupon, delivery). Never trusts client prices.
 exports.quote = asyncHandler(async (req, res) => {
   const state = req.body.state && pricing.INDIAN_STATES.includes(req.body.state) ? req.body.state : null;
-  const q = await pricing.buildQuote(pool, { items: req.body.items, couponCode: req.body.couponCode, state });
+  const q = await pricing.buildQuote(pool, {
+  items: req.body.items,
+  couponCode: req.body.couponCode,
+  state,
+  customerId: req.customer?.id
+});
   res.json({ success: true, lines: q.lines, issues: q.issues, subtotal: q.subtotal, discount: q.discount, couponCode: q.couponCode, couponError: q.couponError, delivery: q.delivery, total: q.total });
 });

@@ -1,0 +1,21 @@
+
+name: ISHEN Birthday Offers
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  send-birthday-offers:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger Birthday Automation
+        env:
+          BIRTHDAY_SECRET: ${{ secrets.BIRTHDAY_CRON_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "x-birthday-secret: $BIRTHDAY_SECRET" \
+            "https://ishen.in/api/birthday/send"

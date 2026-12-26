@@ -7,6 +7,8 @@ const cart = require('../controllers/cartController');
 const orders = require('../controllers/orderController');
 const pay = require('../controllers/paymentController');
 const acct = require('../controllers/accountController');
+const crypto = require('crypto');
+const birthday = require('../services/birthdayService');
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many attempts. Please try again in a few minutes.' } });
 const writeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 15, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many requests. Please try again later.' } });
@@ -24,7 +26,7 @@ router.get('/products', catalog.listProducts);
 router.get('/products/:key', catalog.getProduct);
 router.post('/contact', writeLimiter, catalog.contact);
 
-router.post('/cart/quote', cart.quote);
+router.post('/cart/quote', optionalCustomer, cart.quote);
 router.get('/cart', requireCustomer, cart.get);
 router.put('/cart', requireCustomer, cart.replace);
 
@@ -44,5 +46,44 @@ router.delete('/account/addresses/:id', requireCustomer, acct.deleteAddress);
 router.get('/account/reviews', requireCustomer, acct.myReviews);
 router.get('/reviews/eligibility/:productId', requireCustomer, acct.eligibility);
 router.post('/reviews', requireCustomer, acct.createReview);
+
+// Protected Birthday Automation Endpoint
+router.post('/birthday/send', async (req, res, next) => {
+  try {
+    const secret = process.env.BIRTHDAY_CRON_SECRET;
+    const provided = req.get('x-birthday-secret') || '';
+
+    if (!secret || !provided) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized'
+      });
+    }
+
+    const expectedBuffer = Buffer.from(secret);
+    const providedBuffer = Buffer.from(provided);
+
+    if (
+      expectedBuffer.length !== providedBuffer.length ||
+      !crypto.timingSafeEqual(expectedBuffer, providedBuffer)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized'
+      });
+    }
+
+    const result = await birthday.sendBirthdayOffers();
+
+    res.json({
+      success: true,
+      message: 'Birthday automation completed',
+      result
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
 
 module.exports = router;

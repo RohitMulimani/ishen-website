@@ -18,7 +18,14 @@ exports.create = asyncHandler(async (req, res) => {
     // One in-progress payment at a time per customer (stale ones are released by the cleanup job).
     const [[pending]] = await conn.query("SELECT id FROM orders WHERE customer_id = ? AND status = 'Payment Pending' AND created_at > (NOW() - INTERVAL 20 MINUTE) LIMIT 1 FOR UPDATE", [req.customer.id]);
     if (pending) throw new HttpError(409, 'You already have a payment in progress. Complete it or wait a few minutes before trying again.');
-    const q = await pricing.buildQuote(conn, { items: b.items, couponCode: b.couponCode, state: address.state, forUpdate: true, strict: true });
+    const q = await pricing.buildQuote(conn, {
+  items: b.items,
+  couponCode: b.couponCode,
+  state: address.state,
+  customerId: req.customer.id,
+  forUpdate: true,
+  strict: true
+});
     const number = os.orderNumber();
     const [o] = await conn.query(
       `INSERT INTO orders (order_number, customer_id, status, customer_name, customer_email, customer_mobile, ship_address, ship_city, ship_state, ship_pincode,

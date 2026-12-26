@@ -14,10 +14,9 @@ function toast(msg, type = 'ok') {
 const imgTag = (src, alt) => src ? `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : `<div class="ph" aria-hidden="true">ISHEN</div>`;
 
 function stockLabel(stock) {
-  if (stock < 1) return '<span class="stock out">Out of stock</span>';
-  if (stock <= 5) return `<span class="stock low">Only ${stock} left</span>`;
-  return '<span class="stock">In stock</span>';
+  return '';
 }
+
 function productCard(p) {
   return `<article class="card"><a class="card-img" href="/product.html?p=${encodeURIComponent(p.slug)}" aria-label="${esc(p.name)}">${imgTag(p.image, p.name)}${p.stock < 1 ? '<span class="badge badge--out">Sold out</span>' : ''}</a>
   <div class="card-body"><h3>${esc(p.name)}</h3>

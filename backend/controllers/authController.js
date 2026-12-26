@@ -12,11 +12,62 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const DUMMY = '$2a$12$C6UzMDM.H6dfI/f/IKcEeO5dKVO0.ZpYIJ0u4aJ0RZJ3bQXJYk1yW';
 
+function validateDOB(value) {
+  const dob = String(value || '').trim();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+    throw new HttpError(400, 'Please enter a valid date of birth');
+  }
+
+  const date = new Date(`${dob}T00:00:00.000Z`);
+
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== dob
+  ) {
+    throw new HttpError(400, 'Please enter a valid date of birth');
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (dob > today) {
+    throw new HttpError(400, 'Date of birth cannot be in the future');
+  }
+
+  return dob;
+}
+
+function validateOptionalMobile(value) {
+  const mobile = String(value || '').trim();
+
+  if (!mobile) return null;
+
+  if (!/^[6-9]\d{9}$/.test(mobile)) {
+    throw new HttpError(400, 'Please enter a valid 10-digit mobile number');
+  }
+
+  return mobile;
+}
+
+// Customer Registration
 exports.register = asyncHandler(async (req, res) => {
-  const name = v.str(req.body.name, 'Name', { min: 2, max: 100 });
+  const name = v.str(req.body.name, 'Name', {
+    min: 2,
+    max: 100
+  });
+
   const email = v.email(req.body.email);
-  const mobile = v.mobile(req.body.mobile);
+  const mobile = validateOptionalMobile(req.body.mobile);
+  const dob = validateDOB(req.body.dob);
   const password = v.password(req.body.password);
+
+  const birthdayOffersOptIn =
+    req.body.birthdayOffers === true ||
+    req.body.birthdayOffers === 'true' ||
+    req.body.birthdayOffers === '1' ||
+    req.body.birthdayOffers === 'on'
+      ? 1
+      : 0;
 
   const [existing] = await pool.query(
     'SELECT id FROM customers WHERE email = ?',
@@ -24,35 +75,66 @@ exports.register = asyncHandler(async (req, res) => {
   );
 
   if (existing.length) {
-    throw new HttpError(409, 'An account with this email already exists');
+    throw new HttpError(
+      409,
+      'An account with this email already exists'
+    );
   }
 
   const otp = crypto.randomInt(100000, 1000000).toString();
+
   const passwordHash = await bcrypt.hash(password, 12);
   const otpHash = await bcrypt.hash(otp, 10);
 
   await pool.query(
     `INSERT INTO pending_customer_registrations
-     (name, email, mobile, password_hash, otp_hash, expires_at, attempts)
-     VALUES (?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE), 0)
+     (
+       name,
+       email,
+       mobile,
+       dob,
+       birthday_offers_opt_in,
+       password_hash,
+       otp_hash,
+       expires_at,
+       attempts
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE), 0)
+
      ON DUPLICATE KEY UPDATE
-     name = VALUES(name),
-     mobile = VALUES(mobile),
-     password_hash = VALUES(password_hash),
-     otp_hash = VALUES(otp_hash),
-     expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE),
-     attempts = 0`,
-    [name, email, mobile, passwordHash, otpHash]
+       name = VALUES(name),
+       mobile = VALUES(mobile),
+       dob = VALUES(dob),
+       birthday_offers_opt_in = VALUES(birthday_offers_opt_in),
+       password_hash = VALUES(password_hash),
+       otp_hash = VALUES(otp_hash),
+       expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE),
+       attempts = 0`,
+    [
+      name,
+      email,
+      mobile,
+      dob,
+      birthdayOffersOptIn,
+      passwordHash,
+      otpHash
+    ]
   );
 
   try {
     await emailService.sendOTP(email, otp);
   } catch (error) {
+    console.error('Registration OTP email failed:', error.message);
+
     await pool.query(
       'DELETE FROM pending_customer_registrations WHERE email = ?',
       [email]
     );
-    throw new HttpError(500, 'Unable to send verification email. Please try again.');
+
+    throw new HttpError(
+      500,
+      'Unable to send verification email. Please try again.'
+    );
   }
 
   res.status(200).json({
@@ -62,6 +144,7 @@ exports.register = asyncHandler(async (req, res) => {
   });
 });
 
+// Verify Email OTP
 exports.verifyOTP = asyncHandler(async (req, res) => {
   const email = v.email(req.body.email);
   const otp = String(req.body.otp || '').trim();
@@ -71,33 +154,59 @@ exports.verifyOTP = asyncHandler(async (req, res) => {
   }
 
   const [[pending]] = await pool.query(
-    `SELECT * FROM pending_customer_registrations
-     WHERE email = ? AND expires_at > UTC_TIMESTAMP()`,
+    `SELECT *
+     FROM pending_customer_registrations
+     WHERE email = ?
+       AND expires_at > UTC_TIMESTAMP()`,
     [email]
   );
 
   if (!pending) {
-    throw new HttpError(400, 'OTP expired or registration not found. Please register again.');
+    throw new HttpError(
+      400,
+      'OTP expired or registration not found. Please register again.'
+    );
   }
 
   if (pending.attempts >= 5) {
-    throw new HttpError(429, 'Too many incorrect attempts. Please register again.');
+    throw new HttpError(
+      429,
+      'Too many incorrect attempts. Please register again.'
+    );
   }
 
   const valid = await bcrypt.compare(otp, pending.otp_hash);
 
   if (!valid) {
     await pool.query(
-      'UPDATE pending_customer_registrations SET attempts = attempts + 1 WHERE email = ?',
+      `UPDATE pending_customer_registrations
+       SET attempts = attempts + 1
+       WHERE email = ?`,
       [email]
     );
+
     throw new HttpError(400, 'Incorrect OTP');
   }
 
   const [result] = await pool.query(
-    `INSERT INTO customers (name, email, mobile, password_hash)
-     VALUES (?, ?, ?, ?)`,
-    [pending.name, pending.email, pending.mobile, pending.password_hash]
+    `INSERT INTO customers
+     (
+       name,
+       email,
+       mobile,
+       dob,
+       birthday_offers_opt_in,
+       password_hash
+     )
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      pending.name,
+      pending.email,
+      pending.mobile,
+      pending.dob,
+      pending.birthday_offers_opt_in,
+      pending.password_hash
+    ]
   );
 
   await pool.query(
@@ -114,7 +223,9 @@ exports.verifyOTP = asyncHandler(async (req, res) => {
       id: result.insertId,
       name: pending.name,
       email: pending.email,
-      mobile: pending.mobile
+      mobile: pending.mobile,
+      dob: pending.dob,
+      birthday_offers_opt_in: pending.birthday_offers_opt_in
     }
   });
 });
@@ -122,7 +233,6 @@ exports.verifyOTP = asyncHandler(async (req, res) => {
 // Google Sign-In / Sign-Up
 exports.googleLogin = asyncHandler(async (req, res) => {
   const credential = String(req.body.credential || '');
-  console.log('Google credential received:', !!credential);
 
   if (!credential) {
     throw new HttpError(400, 'Google credential is missing');
@@ -140,27 +250,36 @@ exports.googleLogin = asyncHandler(async (req, res) => {
       audience: process.env.GOOGLE_CLIENT_ID
     });
   } catch (error) {
-  console.error(
-    'Google ID token verification failed:',
-    error.message
-  );
+    console.error(
+      'Google ID token verification failed:',
+      error.message
+    );
 
-  throw new HttpError(
-    401,
-    'Google authentication failed. Please try again.'
-  );
-}
+    throw new HttpError(
+      401,
+      'Google authentication failed. Please try again.'
+    );
+  }
+
   const payload = ticket.getPayload();
 
   if (!payload || !payload.email || payload.email_verified !== true) {
-    throw new HttpError(401, 'Please use a verified Google email address');
+    throw new HttpError(
+      401,
+      'Please use a verified Google email address'
+    );
   }
 
   const email = v.email(payload.email);
-  const name = v.str(payload.name || payload.given_name || 'ISHEN Customer', 'Name', {
-    min: 2,
-    max: 100
-  });
+
+  const name = v.str(
+    payload.name || payload.given_name || 'ISHEN Customer',
+    'Name',
+    {
+      min: 2,
+      max: 100
+    }
+  );
 
   let [[user]] = await pool.query(
     'SELECT * FROM customers WHERE email = ?',
@@ -169,12 +288,23 @@ exports.googleLogin = asyncHandler(async (req, res) => {
 
   if (user) {
     if (!user.is_active) {
-      throw new HttpError(403, 'This account is currently inactive');
+      throw new HttpError(
+        403,
+        'This account is currently inactive'
+      );
     }
   } else {
     const [result] = await pool.query(
-      `INSERT INTO customers (name, email, mobile, password_hash)
-       VALUES (?, ?, NULL, NULL)`,
+      `INSERT INTO customers
+       (
+         name,
+         email,
+         mobile,
+         dob,
+         birthday_offers_opt_in,
+         password_hash
+       )
+       VALUES (?, ?, NULL, NULL, 0, NULL)`,
       [name, email]
     );
 
@@ -195,11 +325,14 @@ exports.googleLogin = asyncHandler(async (req, res) => {
       id: user.id,
       name: user.name,
       email: user.email,
-      mobile: user.mobile
+      mobile: user.mobile,
+      dob: user.dob,
+      birthday_offers_opt_in: user.birthday_offers_opt_in
     }
   });
 });
 
+// Normal Customer Login
 exports.login = asyncHandler(async (req, res) => {
   const email = v.email(req.body.email);
 
@@ -216,7 +349,10 @@ exports.login = asyncHandler(async (req, res) => {
   );
 
   if (!u || !u.password_hash || !ok || !u.is_active) {
-    throw new HttpError(401, 'Incorrect email or password');
+    throw new HttpError(
+      401,
+      'Incorrect email or password'
+    );
   }
 
   issue(res, 'customer', u.id);
@@ -227,16 +363,23 @@ exports.login = asyncHandler(async (req, res) => {
       id: u.id,
       name: u.name,
       email: u.email,
-      mobile: u.mobile
+      mobile: u.mobile,
+      dob: u.dob,
+      birthday_offers_opt_in: u.birthday_offers_opt_in
     }
   });
 });
 
+// Logout
 exports.logout = (req, res) => {
   clear(res, 'customer');
   res.json({ success: true });
 };
 
+// Current Customer
 exports.me = (req, res) => {
-  res.json({ success: true, user: req.customer || null });
+  res.json({
+    success: true,
+    user: req.customer || null
+  });
 };

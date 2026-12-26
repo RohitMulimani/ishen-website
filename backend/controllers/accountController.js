@@ -5,17 +5,158 @@ const pricing = require('../services/pricing');
 const { PAID_STATUSES } = require('../services/orderService');
 const v = require('../utils/validate');
 
+
 exports.getProfile = asyncHandler(async (req, res) => {
-  const [[u]] = await pool.query('SELECT id, name, email, mobile, created_at FROM customers WHERE id = ?', [req.customer.id]);
-  res.json({ success: true, user: u });
+  const [[u]] = await pool.query(
+    `SELECT
+       id,
+       name,
+       email,
+       mobile,
+       dob,
+       birthday_offers_opt_in,
+       created_at
+     FROM customers
+     WHERE id = ?`,
+    [req.customer.id]
+  );
+
+  res.json({
+    success: true,
+    user: u
+  });
 });
+
 exports.updateProfile = asyncHandler(async (req, res) => {
-  const name = v.str(req.body.name, 'Name', { min: 2, max: 100 }); const email = v.email(req.body.email); const mobile = v.mobile(req.body.mobile);
-  const [dup] = await pool.query('SELECT id FROM customers WHERE email = ? AND id <> ?', [email, req.customer.id]);
-  if (dup.length) throw new HttpError(409, 'That email is already used by another account');
-  await pool.query('UPDATE customers SET name = ?, email = ?, mobile = ? WHERE id = ?', [name, email, mobile, req.customer.id]);
-  res.json({ success: true });
+  const name = v.str(req.body.name, 'Name', {
+    min: 2,
+    max: 100
+  });
+
+  const email = v.email(req.body.email);
+
+  const mobileInput = String(req.body.mobile || '').trim();
+
+  let mobile = null;
+
+  if (mobileInput) {
+    if (!/^[6-9]\d{9}$/.test(mobileInput)) {
+      throw new HttpError(
+        400,
+        'Please enter a valid 10-digit mobile number'
+      );
+    }
+
+    mobile = mobileInput;
+  }
+
+  const dobInput = req.body.dob;
+
+  let dob = null;
+
+  if (dobInput) {
+    const dobString = String(dobInput).trim();
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dobString)) {
+      throw new HttpError(400, 'Please enter a valid date of birth');
+    }
+
+    const date = new Date(`${dobString}T00:00:00.000Z`);
+
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== dobString
+    ) {
+      throw new HttpError(400, 'Please enter a valid date of birth');
+    }
+
+    if (dobString > new Date().toISOString().slice(0, 10)) {
+      throw new HttpError(400, 'Date of birth cannot be in the future');
+    }
+
+    dob = dobString;
+  }
+
+  const [dup] = await pool.query(
+    `SELECT id
+     FROM customers
+     WHERE email = ? AND id <> ?`,
+    [email, req.customer.id]
+  );
+
+  if (dup.length) {
+    throw new HttpError(
+      409,
+      'That email is already used by another account'
+    );
+  }
+
+  const [[existing]] = await pool.query(
+    `SELECT dob, birthday_offers_opt_in
+     FROM customers
+     WHERE id = ?`,
+    [req.customer.id]
+  );
+
+  if (!existing) {
+    throw new HttpError(404, 'Customer account not found');
+  }
+
+if (existing.dob && dob && dob !== String(existing.dob).slice(0, 10)) {
+  throw new HttpError(
+    403,
+    'Date of birth cannot be changed once saved. Please contact ISHEN support.'
+  );
+}
+
+const finalDob = existing.dob || dob;
+
+if (!finalDob) {
+  throw new HttpError(
+    400,
+    'Please enter your date of birth'
+  );
+}
+  let birthdayOffersOptIn = existing.birthday_offers_opt_in;
+
+  if (Object.prototype.hasOwnProperty.call(
+    req.body,
+    'birthdayOffers'
+  )) {
+    birthdayOffersOptIn =
+      req.body.birthdayOffers === true ||
+      req.body.birthdayOffers === 'true' ||
+      req.body.birthdayOffers === '1' ||
+      req.body.birthdayOffers === 'on'
+        ? 1
+        : 0;
+  }
+
+  await pool.query(
+    `UPDATE customers
+     SET
+       name = ?,
+       email = ?,
+       mobile = ?,
+       dob = ?,
+       birthday_offers_opt_in = ?
+     WHERE id = ?`,
+    [
+      name,
+      email,
+      mobile,
+      finalDob,
+      birthdayOffersOptIn,
+      req.customer.id
+    ]
+  );
+
+  res.json({
+    success: true,
+    message: 'Profile updated successfully'
+  });
 });
+
 exports.changePassword = asyncHandler(async (req, res) => {
   const [[u]] = await pool.query('SELECT password_hash FROM customers WHERE id = ?', [req.customer.id]);
   if (!(await bcrypt.compare(String(req.body.currentPassword || ''), u.password_hash))) throw new HttpError(400, 'Current password is incorrect');
