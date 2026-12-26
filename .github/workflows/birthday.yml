@@ -14,11 +14,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Trigger Birthday Automation
+            - name: Trigger Birthday Automation
         env:
           BIRTHDAY_SECRET: ${{ secrets.BIRTHDAY_CRON_SECRET }}
         run: |
-          curl --fail-with-body --silent --show-error \
+          curl --fail-with-body --show-error \
             --request POST \
             --header "x-birthday-secret: $BIRTHDAY_SECRET" \
             "https://ishen.in/api/birthday/send"
