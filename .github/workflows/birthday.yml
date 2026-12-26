@@ -1,5 +1,8 @@
 
 name: ISHEN Birthday Offers
+concurrency:
+  group: ishen-birthday-offers
+  cancel-in-progress: false
 
 on:
   schedule:
