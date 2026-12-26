@@ -1,23 +1,54 @@
 
-const nodemailer = require('nodemailer');
+const API_URL = 'https://api.resend.com/emails';
 
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp.gmail.com',
-  port: Number(process.env.SMTP_PORT) || 587,
-  secure: false,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+async function sendEmail({ to, subject, text, html }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.EMAIL_FROM;
+
+  if (!apiKey) {
+    throw new Error('RESEND_API_KEY is missing');
+  }
+
+  if (!from) {
+    throw new Error('EMAIL_FROM is missing');
+  }
+
+  const response = await fetch(API_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject,
+      text,
+      html
+    })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      `Resend API error (${response.status}): ${
+        result.message || JSON.stringify(result)
+      }`
+    );
+  }
+
+  return result;
+}
 
 // Email OTP
 exports.sendOTP = async (email, otp) => {
-  await transporter.sendMail({
-    from: `"ISHEN" <${process.env.EMAIL_USER}>`,
+  await sendEmail({
     to: email,
     subject: 'Your ISHEN verification code',
+
     text: `Your ISHEN verification code is ${otp}. It is valid for 10 minutes. Do not share this code with anyone.`,
+
     html: `
       <div style="font-family:Arial,sans-serif;max-width:500px;margin:auto;padding:24px;color:#222">
         <h2 style="color:#b08d57">ISHEN</h2>
@@ -27,7 +58,7 @@ exports.sendOTP = async (email, otp) => {
         <p>This code is valid for 10 minutes.</p>
         <p>Please do not share this code with anyone.</p>
       </div>
-    `,
+    `
   });
 };
 
@@ -43,8 +74,7 @@ exports.sendBirthdayEmail = async (email, name, couponCode) => {
     throw new Error('Birthday coupon code is required');
   }
 
-  await transporter.sendMail({
-    from: `"ISHEN" <${process.env.EMAIL_USER}>`,
+  await sendEmail({
     to: email,
     subject: 'A Special Birthday Gift from ISHEN! 🎂',
 
@@ -59,6 +89,7 @@ Get ₹100 OFF on your birthday order.
 
 Your exclusive coupon code: ${safeCoupon}
 
+Minimum order value: ₹499.
 This coupon is valid only today and can be used once
 with your ISHEN account.
 
@@ -102,6 +133,7 @@ Team ISHEN
           </div>
 
           <p style="font-size:13px;color:#eee;margin-top:18px">
+            Minimum order ₹499.<br>
             Valid only on your birthday. One-time use only.
           </p>
         </div>
@@ -120,6 +152,6 @@ Team ISHEN
         </p>
 
       </div>
-    `,
+    `
   });
 };
