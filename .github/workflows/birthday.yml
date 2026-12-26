@@ -19,7 +19,7 @@ jobs:
         env:
           BIRTHDAY_SECRET: ${{ secrets.BIRTHDAY_CRON_SECRET }}
         run: |
-          curl --fail-with-body --show-error \
+          curl --fail-with-body --show-error --location \
             --request POST \
             --header "x-birthday-secret: $BIRTHDAY_SECRET" \
-            "https://ishen.in/api/birthday/send"
+            "https://www.ishen.in/api/birthday/send"
